@@ -1,0 +1,851 @@
+name: Buat APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Tulis kode aplikasi
+        run: |
+          cat > settings.gradle <<'C3XY_EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "c3xy"
+          include ':app'
+          C3XY_EOF
+          cat > build.gradle <<'C3XY_EOF'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          C3XY_EOF
+          mkdir -p app
+          cat > app/build.gradle <<'C3XY_EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.c3xy.highlight'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.c3xy.highlight'
+                  minSdk 29
+                  targetSdk 34
+                  versionCode 29
+                  versionName '29.0'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          C3XY_EOF
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'C3XY_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application android:label="c3xy Highlight" android:icon="@drawable/ikon"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          C3XY_EOF
+          mkdir -p app/src/main/java/com/c3xy/highlight
+          cat > app/src/main/java/com/c3xy/highlight/MainActivity.java <<'C3XY_EOF'
+          package com.c3xy.highlight;
+
+          import android.app.Activity;
+          import android.content.ContentValues;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.view.WindowManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.Toast;
+          import java.io.IOException;
+          import java.io.OutputStream;
+
+          public class MainActivity extends Activity {
+              private static final String HOST = "app.c3xy.local";
+              private WebView web;
+              private ValueCallback<Uri[]> pilihFile;
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  web = new WebView(this);
+                  setContentView(web);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  web.addJavascriptInterface(new Jembatan(), "Android");
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                          Uri u = r.getUrl();
+                          if (!HOST.equals(u.getHost())) return null;
+                          if (!"/index.html".equals(u.getPath())) return null;
+                          try {
+                              return new WebResourceResponse("text/html", "UTF-8", getAssets().open("index.html"));
+                          } catch (IOException e) {
+                              return null;
+                          }
+                      }
+
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                          if (HOST.equals(r.getUrl().getHost())) return false;
+                          try {
+                              startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl()));
+                          } catch (Exception e) {
+                              pesan("Aplikasi untuk membuka link tidak ada");
+                          }
+                          return true;
+                      }
+                  });
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                          if (pilihFile != null) pilihFile.onReceiveValue(null);
+                          pilihFile = cb;
+                          Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                          i.addCategory(Intent.CATEGORY_OPENABLE);
+                          i.setType("audio/*");
+                          startActivityForResult(i, 1);
+                          return true;
+                      }
+                  });
+                  web.loadUrl("https://" + HOST + "/index.html");
+              }
+
+              @Override
+              protected void onActivityResult(int kode, int hasil, Intent data) {
+                  if (kode != 1 || pilihFile == null) return;
+                  pilihFile.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(hasil, data));
+                  pilihFile = null;
+              }
+
+              private void pesan(String t) {
+                  runOnUiThread(() -> Toast.makeText(this, t, Toast.LENGTH_LONG).show());
+              }
+
+              // Menerima video dari halaman web lalu menyimpannya ke galeri (Movies/c3xy)
+              private class Jembatan {
+                  private Uri uri;
+                  private OutputStream out;
+                  private String jenis;
+                  private boolean gagal;
+
+                  @JavascriptInterface
+                  public void mulai(String nama, String mime) {
+                      gagal = false;
+                      jenis = mime.split(";")[0];
+                      try {
+                          ContentValues v = new ContentValues();
+                          v.put(MediaStore.MediaColumns.DISPLAY_NAME, nama);
+                          v.put(MediaStore.MediaColumns.MIME_TYPE, jenis);
+                          v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/c3xy");
+                          uri = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+                          out = getContentResolver().openOutputStream(uri);
+                      } catch (Exception e) {
+                          gagal = true;
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void potong(String data) {
+                      if (gagal) return;
+                      try {
+                          out.write(Base64.decode(data, Base64.DEFAULT));
+                      } catch (Exception e) {
+                          gagal = true;
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void selesai(boolean bagikan) {
+                      try {
+                          if (out != null) out.close();
+                      } catch (IOException e) {
+                          gagal = true;
+                      }
+                      out = null;
+                      if (gagal) {
+                          pesan("Gagal menyimpan video");
+                          return;
+                      }
+                      if (!bagikan) {
+                          pesan("Tersimpan di Galeri, folder Movies/c3xy");
+                          return;
+                      }
+                      Intent i = new Intent(Intent.ACTION_SEND);
+                      i.setType(jenis);
+                      i.putExtra(Intent.EXTRA_STREAM, uri);
+                      i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                      runOnUiThread(() -> startActivity(Intent.createChooser(i, "Bagikan video")));
+                  }
+              }
+          }
+          C3XY_EOF
+          mkdir -p app/src/main/assets
+          cat > app/src/main/assets/index.html <<'C3XY_EOF'
+          <!DOCTYPE html>
+          <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>Highlight Video c3xy_01</title>
+          <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:ital,wght@0,400;0,700;1,400&family=Merriweather:ital,wght@0,400;0,700;1,400;1,700&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400;1,700&family=Lora:ital,wght@0,400;0,700;1,400;1,700&family=PT+Serif:ital,wght@0,400;0,700;1,400;1,700&family=EB+Garamond:ital,wght@0,400;0,700;1,400;1,700&family=Crimson+Text:ital,wght@0,400;0,700;1,400;1,700&family=Bangers&family=Comic+Neue:wght@700&family=Fira+Sans:wght@400;700&family=Libre+Franklin:wght@400;700&family=Playfair+Display:wght@400;700&family=Roboto+Slab:wght@400;700&family=Work+Sans:wght@400;700&display=swap" rel="stylesheet">
+          <style>
+          :root{color-scheme:dark}*{box-sizing:border-box}
+          body{margin:0;background:#0b0b0b;color:#fff;font:15px/1.5 'DejaVu Sans Mono','Roboto Mono',monospace}
+          header{display:flex;justify-content:space-between;padding:18px;border-bottom:1px solid #262626;font-weight:700}
+          header span:last-child{border:1px solid #333;border-radius:20px;padding:0 12px;letter-spacing:3px;font-size:12px}
+          main{max-width:440px;margin:auto;padding:16px 16px 100px}
+          .card{background:#111;border:1px solid #262626;border-radius:8px;padding:18px;margin-bottom:16px}
+          input,select{width:100%;padding:12px;margin:6px 0 12px;background:#000;color:#fff;border:1px solid #444;border-radius:6px;font:inherit}
+          .btn{display:block;width:100%;padding:16px;margin-top:10px;border:2px solid #fff;border-radius:6px;background:#fff;color:#000;font:700 15px inherit;font-family:inherit;letter-spacing:2px;text-align:center;text-decoration:none;cursor:pointer}
+          .btn.d{background:#000;color:#fff}.btn:disabled{opacity:.5}
+          canvas{width:100%;display:block;border-radius:8px}
+          .av{width:120px;height:120px;border-radius:50%;background:#fff;color:#000;margin:auto;display:grid;place-items:center;font-size:36px;font-weight:700}
+          .c{text-align:center}h1{margin:12px 0 0;font-size:30px}
+          ul{list-style:none;padding:0;margin:0}li{padding:7px 0 7px 26px;text-indent:-26px}li::before{content:"✓\00a0\00a0"}
+          nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:#0b0b0b;border-top:1px solid #333}
+          nav button{flex:1;padding:12px;background:none;color:#888;border:1px solid transparent;border-radius:14px;font:700 12px inherit;font-family:inherit;letter-spacing:2px}
+          nav button[aria-current=true]{background:#222;color:#fff;border-color:#444}
+          [hidden]{display:none!important}
+          /* tampilan manga hitam putih; video tidak diubah */
+          :root{color-scheme:light}
+          body{background:#f4f4f0 radial-gradient(#0003 1.3px,transparent 1.6px) 0 0/9px 9px;color:#111;font-family:'Comic Neue','Comic Sans MS',cursive;font-weight:700}
+          header{background:repeating-conic-gradient(from 0deg at 50% 50%,#111 0 1.5deg,#fff 1.5deg 7deg);border-bottom:4px solid #111}
+          header span,header span:last-child{background:#fff;color:#111;border:3px solid #111;border-radius:0;padding:2px 10px;transform:rotate(-2deg);box-shadow:3px 3px 0 #111}
+          .card{background:#fff;border:4px solid #111;border-radius:3px;box-shadow:6px 6px 0 #111}
+          input,select{background:#fff;color:#111;border:3px solid #111;border-radius:0}
+          .btn{background:#111;color:#fff;border:4px solid #111;border-radius:0;box-shadow:5px 5px 0 #0006;font-family:Bangers,Impact,sans-serif;font-size:23px}
+          .btn.d{background:#fff;color:#111}
+          .btn:active{transform:translate(3px,3px);box-shadow:none}
+          .av{border:5px solid #111;box-shadow:0 0 0 4px #fff,0 0 0 7px #111}
+          h1,h3{font-family:Bangers,Impact,sans-serif;letter-spacing:2px}
+          h1{transform:rotate(-2deg)}
+          canvas{border:4px solid #111;box-shadow:6px 6px 0 #111;border-radius:0}
+          nav{background:#fff;border-top:4px solid #111}
+          nav button{color:#111;border:3px solid #111;border-radius:0}
+          nav button[aria-current=true]{background:#111;color:#fff;border-color:#111}
+          nav button{letter-spacing:1px;padding:12px 4px;white-space:nowrap}
+          </style></head><body>
+          <header><span>c3xy Highlight</span><span>VIDEO HD</span></header>
+          <main>
+          <section id="home">
+          <div class="card"><label>Teks yang disorot<textarea id="t" rows="3" style="width:100%;padding:12px;margin:6px 0 12px;font:inherit;border:3px solid #111;background:#fff;color:#111;resize:vertical">c3xy_01</textarea></label>
+          <label>Durasi<select id="d"><option value="0">Ikut panjang audio (tanpa audio sendiri: 20 detik)</option><option value="10">10 detik</option><option value="20">20 detik</option></select></label>
+          <label>Kecepatan<select id="v"><option value="0.25">0,25</option><option value="0.5">0,5</option><option value="0.75">0,75</option><option value="1" selected>Normal</option><option value="1.25">1,25</option><option value="1.5">1,5</option><option value="1.75">1,75</option><option value="2">2</option></select></label>
+          <label>Kualitas<select id="q"><option value="0.6666667">HD 720p (lancar, disarankan)</option><option value="1">Full HD 1080p (lebih berat)</option></select></label>
+          <label>Audio<select id="m"><option value="none">Bunyi ganti halaman saja</option><option value="own">Pilih audio sendiri</option></select></label>
+          <input type="file" id="f" accept="audio/*" aria-label="File audio" hidden>
+          <button class="btn" id="go">BUAT VIDEO</button><div id="s" role="status"></div><progress id="bar" max="1" value="0" style="width:100%" hidden></progress><a id="dl" class="btn d" hidden></a><button id="sh" class="btn" hidden>SIMPAN / BAGIKAN MP4</button>
+          <div id="apk" hidden><p>Unduhan tidak didukung di dalam APK ini. Buka web-nya di Chrome.</p><button id="salin" class="btn">SALIN LINK WEB</button></div></div>
+          <canvas id="c" hidden width="1080" height="1920"></canvas>
+          </section>
+          <section id="riw" hidden>
+          <div class="card"><b>Riwayat download</b><div id="rw"></div></div>
+          </section>
+          <section id="dev" hidden>
+          <div class="card c"><img class="av" alt="PP c3xy_01" style="display:block;object-fit:cover" src="data:image/jpeg;base64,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"><h1>c3xy_01</h1><div style="letter-spacing:4px">PEMBUAT APLIKASI</div><p>Aplikasi ini dibuat oleh c3xy_01. Ketik teks, lalu jadikan video sorotan HD langsung dari HP.</p></div>
+          <h3>FITUR APLIKASI</h3>
+          <div class="card"><ul><li>Video vertikal Full HD 1080×1920</li><li>Teks disorot stabilo kuning</li><li>Banyak jenis huruf, isinya selalu ganti</li><li>Teks kuning diam di tengah</li><li>Pilih audio sendiri</li><li>Bunyi pelan setiap ganti halaman</li><li>Pratinjau langsung saat merekam</li><li>Mode ringan 720p untuk HP yang berat</li><li>Video disusun per frame agar mulus</li><li>Unduh MP4 atau WebM</li><li>Riwayat 5 video terakhir</li></ul></div>
+          <a class="btn" href="https://whatsapp.com/channel/0029Vb9UIhl8qIzrm4cZYC0A">IKUTI SALURAN</a>
+          <a class="btn d" href="https://www.tiktok.com/@cexystecu?_r=1&amp;_t=ZS-9CSM3zzfrIl">IKUTI TIKTOK</a>
+          <p class="c">c3xy Highlight v29.0 - dibuat oleh c3xy_01</p>
+          </section>
+          </main>
+          <nav><button data-v="home" aria-current="true">HOME</button><button data-v="riw">RIWAYAT</button><button data-v="dev">&lt;&gt; DEVELOPER</button></nav>
+          <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js"></script>
+          <script>
+          const W=1080,H=1920,KY=730,$=id=>document.getElementById(id),x=$('c').getContext('2d');
+          document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+            document.querySelectorAll('nav button').forEach(o=>o.setAttribute('aria-current',o===b));
+            ['home','riw','dev'].forEach(id=>$(id).hidden=b.dataset.v!==id);scrollTo(0,0)});
+          const UA=navigator.userAgent,DIAPK=!window.Android&&/Android/i.test(UA)&&/; wv\)|Version\/\d\.\d.*Chrome\//.test(UA);
+          if(/Android/i.test(UA)&&/Chrome\//.test(UA)&&!DIAPK){
+            const app=(sel,pkg)=>{const a=document.querySelector(sel),u=a.href;a.href=`intent://${u.slice(8)}#Intent;scheme=https;package=${pkg};S.browser_fallback_url=${encodeURIComponent(u)};end`};
+            app('a[href*="whatsapp.com"]','com.whatsapp');app('a[href*="tiktok.com"]','com.ss.android.ugc.trill');
+          }
+          $('salin').onclick=()=>navigator.clipboard.writeText(location.origin).then(()=>$('salin').textContent='LINK TERSALIN',()=>$('salin').textContent=location.host);
+          $('m').onchange=()=>{$('f').hidden=$('m').value!=='own'};
+          let S=1;
+          const mk=(k=S)=>{const c=document.createElement('canvas');c.width=W*k;c.height=H*k;const g=c.getContext('2d');g.scale(k,k);return[c,g]};
+          const jeda=()=>new Promise(r=>setTimeout(r,0));
+          const rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0];
+          const FONTS=['Fira Sans','Roboto Slab','Playfair Display','Libre Franklin','Work Sans'];
+          const HEADS='Kabar Baik Hari Ini|Langkah Kecil Menuju Puncak|Cerita di Balik Layar|Sorotan Utama Pekan Ini|Anak Muda Brebes Berkarya|Rahasia Konsisten Berkarya|Dunia Digital Makin Ramai|Ketika Mimpi Jadi Nyata|Proyek Baru Mencuri Perhatian|Belajar Coding dari Nol|Kreativitas Tanpa Batas|Edisi Khusus Akhir Tahun|The Next Chapter|Behind The Screen|Rising Creators|A New Wave of Makers|Weekend Edition|Stories Worth Sharing|Built From Scratch|The Quiet Comeback|Hari Bersejarah|Semua Berawal dari Ide|Tren Video Terbaru|Jejak Sang Kreator'.split('|');
+          const LEADS='Banyak orang membicarakan|Tidak disangka, kini|Siapa sebenarnya sosok|Semua mata tertuju pada|Akhirnya terungkap bahwa|Kisah menarik datang dari|Warga ramai mencari|Inilah alasan mengapa|Why everyone talks about|Meet the mind behind|Here is the story of|What comes next for|Fans are waiting for|The rise of|Sejak pagi, nama|Perjalanan panjang seorang'.split('|');
+          const SENT='Ide sederhana bisa berubah jadi karya besar.|Ia mulai belajar hanya dengan sebuah ponsel.|Setiap malam kode diuji satu per satu.|Banyak yang penasaran bagaimana caranya.|Teman-temannya ikut memberi masukan.|Hasilnya ramai dibagikan di media sosial.|Kegagalan pertama justru jadi pelajaran.|Kini proyek baru sudah disiapkan.|Tampilan bergaya kartun jadi ciri khasnya.|Penonton meminta lanjutan secepatnya.|Kerja keras pelan-pelan mulai terlihat.|Dari desa kecil, karyanya menyebar luas.|Tahun depan targetnya lebih tinggi.|Semua dikerjakan dengan sabar dan teliti.|Video pendek makin digemari anak muda.|Desain yang rapi membuat orang betah.|Small steps often lead to big results.|The project started as a late night idea.|Viewers kept asking for another part.|Every detail was tested on a phone.|Creators are finding new ways to share.|Patience turned out to be the key.|A simple page became a daily tool.|Nobody expected it to grow this fast.'.split('|');
+          const acak=a=>a.map(v=>[Math.random(),v]).sort((p,q)=>p[0]-q[0]).map(p=>p[1]);
+          const SU='Seorang kreator muda|Anak Brebes|Tim kecil itu|Para pelajar|Pembuat aplikasi ini|Banyak penonton|Warga sekitar|Seorang programmer pemula|Komunitas digital|Pedagang pasar|Guru di desa|Para petani|Editor video|Sang ilustrator|Pengguna baru|Sekelompok sahabat'.split('|');
+          const PR='mulai mencoba|berhasil membuat|sedang menyiapkan|ramai membahas|diam-diam mempelajari|akhirnya merilis|terus mengembangkan|berani memulai|tak henti merapikan|kembali memamerkan|sabar menguji|ingin membagikan'.split('|');
+          const OB='video animasi pendek|website pertamanya|aplikasi sederhana|cerita kartun baru|desain bergaya manga|alat edit praktis|proyek akhir tahun|kanal belajar coding|koleksi stiker lucu|poster digital|game kecil-kecilan|naskah komedi'.split('|');
+          const KT='sejak pagi tadi|hanya lewat ponsel|setelah belajar berbulan-bulan|dengan modal seadanya|di sela kesibukan|hingga larut malam|bersama teman-teman|untuk pertama kalinya|tanpa banyak bicara|menjelang tahun baru|dari teras rumah|dan hasilnya mengejutkan'.split('|');
+          const J1='Kabar|Kisah|Rahasia|Jejak|Sorotan|Semangat|Babak Baru|Cerita|Gebrakan|Catatan|Geliat|Pesona'.split('|');
+          const J2='Kreator Muda|Dunia Digital|Anak Desa|Para Perintis|Layar Kecil|Akhir Tahun|Negeri Kartun|Kota Brebes|Generasi Baru|Karya Lokal|Si Pemula|Malam Panjang'.split('|');
+          const kalimat=()=>`${ambil('su',SU)} ${ambil('pr',PR)} ${ambil('ob',OB)} ${ambil('kt',KT)}.`;
+          const judul=()=>Math.random()<.3?ambil('h',HEADS):`${ambil('j1',J1)} ${ambil('j2',J2)}`;
+          let bag={};
+          const ambil=(n,a)=>{if(!bag[n]||!bag[n].length)bag[n]=acak(a);return bag[n].pop()};
+          const say=n=>{let t=[];while(t.length<n)t.push(...(Math.random()<.2?ambil('s',SENT):kalimat()).split(' '));return t.slice(0,n).join(' ')};
+
+          const EN='A neighbor noticed the lights were still on.|The committee asked for more time to think.|Nobody could explain where the chairs went.|A short note was found under the door.|The baker said it was a normal morning.|Officials promised an update before lunch.|Several residents took the long way home.|The report runs to nineteen careful pages.|A cat was later cleared of all suspicion.|The meeting ended earlier than anyone planned.|Staff were thanked for their patience.|The printer stopped working twice that day.|Witnesses remember the weather very differently.|A second letter arrived on Thursday.|The museum declined to comment on the spoon.|Everyone agreed it could have been worse.|The clock in the hall was five minutes fast.|An intern kept a detailed list of events.|The town library extended its opening hours.|Experts described the timing as unusual.'.split('|');
+          const KORAN=['THE EVENING LANTERN','THE DAILY CORNER','THE MORNING KETTLE','THE HARBOR NOTES','THE SIDE STREET POST'];
+          const HEAD2=['Authorities puzzled.','Neighbors elaborate.','Memo raises questions.','Town wants answers.','Nobody saw it coming.'];
+          const ENS='The mayor|A retired teacher|The night guard|A local baker|The committee|An anonymous caller|The museum director|A delivery driver|The town clerk|Two neighbors|The ferry captain|A visiting auditor|The head librarian|A street musician|The new intern|Several shop owners|The weather desk|A quiet witness|The school cook|An old friend|A visiting painter|The clock repairer|Three schoolchildren|The flower seller|A night-shift nurse|The bridge inspector|A patient fisherman|The radio host'.split('|');
+          const ENV='quietly returned|refused to discuss|carefully photographed|accidentally misplaced|later described|openly questioned|suddenly remembered|politely denied|slowly counted|finally reported|briefly borrowed|strongly defended|cheerfully announced|nervously hid|calmly examined|proudly displayed|secretly copied|gently corrected'.split('|');
+          const ENO='the missing ledger|a box of old keys|the second letter|an empty suitcase|the broken clock|a handwritten map|the town seal|a sealed envelope|the borrowed ladder|a list of names|the painted sign|a single blue umbrella|the meeting notes|a jar of buttons|the final receipt|a photograph from spring|a torn train ticket|the old guest book|a bundle of receipts|the green lantern|a forgotten recipe|the last invitation|a silver whistle|the faded poster'.split('|');
+          const ENT='before sunrise.|during the lunch break.|without giving a reason.|while the lights were out.|near the old station.|in front of everyone.|after the third reminder.|on a rainy Thursday.|and asked for no thanks.|as the crowd went home.|despite the new rules.|twice in one afternoon.|just before midnight.|behind the closed door.|with a puzzled smile.|while nobody was looking.|at the Sunday market.|long after closing time.'.split('|');
+          const teks=n=>{let t=[];while(t.length<n)t.push(...(Math.random()<.2?ambil('en',EN):`${ambil('sb',ENS)} ${ambil('vb',ENV)} ${ambil('eo',ENO)} ${ambil('et',ENT)}`).split(' '));return t.slice(0,n).join(' ')};
+          const MAST='THE EVENING LANTERN|THE DAILY CORNER|THE MORNING KETTLE|THE HARBOR NOTES|THE SIDE STREET POST|THE VALLEY CHRONICLE|THE LATE EDITION|THE MARKET GAZETTE|THE RIVER BULLETIN|THE QUIET OBSERVER|THE HILLTOP HERALD|THE CORNER STORY|THE TIDE REPORT|THE OLD BRIDGE PRESS'.split('|');
+          const TAJUK='Authorities puzzled.|Neighbors elaborate.|Memo raises questions.|Town wants answers.|Nobody saw it coming.|Files reopened today.|Council stays silent.|Witnesses disagree.|The search continues.|More details expected.|Residents speak out.|A long wait ends.|Clues keep appearing.|A surprise at dawn.|Questions remain open.|The truth takes time.'.split('|');
+          const BY='Filed from outside the building|By our local correspondent|By the night desk|From the archive room|By a reporter who was there|Compiled by the weekend team|By the harbor bureau|Notes from the town hall|By the morning team|Sent from the ferry dock'.split('|');
+          const KUTIP=[['“The meeting was','rescheduled','and then cancelled”'],['“Nobody touched','the drawer before','the lights went out”'],['“We expected rain','but instead we got','a long silence”'],['“The answer was','written plainly on','the back page”'],['“I only came to','return the ladder','and go home”'],['“It was there','yesterday morning,','I am quite sure”']];
+          const BUKA=['Leaked memo mentions','Sources now point to','The whole town heard','A new file is titled','Everyone keeps asking about'];
+          const HURUF=['Noto Serif','Playfair Display','Merriweather','Libre Baskerville','Lora','PT Serif','EB Garamond','Roboto Slab','Crimson Text','Libre Franklin','Fira Sans','Work Sans'];
+          const SERIF="'Noto Serif',Georgia,serif";
+          function paper(){
+            const [c,g]=mk(.25);g.fillStyle='#e8e8e3';g.fillRect(0,0,W,H);
+            for(let i=0;i<60;i++){const x0=rnd(0,W),y0=rnd(0,H),r=rnd(120,420),gr=g.createRadialGradient(x0,y0,0,x0,y0,r),t=Math.random()<.5?'255,255,255':'150,150,135';gr.addColorStop(0,`rgba(${t},.16)`);gr.addColorStop(1,`rgba(${t},0)`);g.fillStyle=gr;g.fillRect(x0-r,y0-r,r*2,r*2)}
+            return c;
+          }
+          function bungkus(g,teks,maks){
+            const out=[];
+            for(const par of teks.split(/\n+/)){
+              let ln='';
+              for(let kata of par.split(/\s+/).filter(Boolean)){
+                while(g.measureText(kata).width>maks){let c=kata.length-1;while(c>1&&g.measureText(kata.slice(0,c)).width>maks)c--;if(ln){out.push(ln);ln=''}out.push(kata.slice(0,c));kata=kata.slice(c)}
+                const coba=ln?ln+' '+kata:kata;
+                if(g.measureText(coba).width>maks){out.push(ln);ln=kata}else ln=coba;
+              }
+              if(ln)out.push(ln);
+            }
+            return out;
+          }
+          function page(k,i,bg){
+            const [o,g]=mk();g.drawImage(bg,0,0,W,H);g.textBaseline='middle';
+            const tipe=i%6; // 0,2: huruf besar  1: koran  3: kutipan  4: tajuk bocoran  5: kutipan pendek
+            const FN=ambil('fn',HURUF);
+            const F=(s,w=400,it='')=>`${it} ${w} ${s}px '${FN}',${SERIF}`;
+            const tulis=(t,x,y,f,c='#222',al='left')=>{g.font=f;g.fillStyle=c;g.textAlign=al;g.fillText(t,x,y)};
+            // stabilo diukur dari video referensi: di tengah, lebar maks 825, tinggi 62, warna rgb(238,210,105)
+            const tebal=(tipe===0||tipe===2)?400:700;
+            let size=68,baris,lh;
+            for(;;){g.font=F(size,tebal);baris=bungkus(g,k,840);lh=size*1.34;if(baris.length*lh<=(baris.length>6?1500:640)||size<=18)break;size-=2}
+            const w=Math.max(...baris.map(t=>g.measureText(t).width)),l=Math.min((W-w)/2,200),CY=H/2;
+            const setengah=(baris.length-1)*lh/2,A=CY-setengah,B=CY+setengah; // tengah baris pertama dan terakhir
+            const isi=(dari,sampai,fs,jarak,x)=>{for(let y=dari;y<=sampai;y+=jarak){
+              const jauh=Math.abs(y-CY)/CY;g.globalAlpha=Math.max(.35,1-Math.pow(jauh,3)*.8);
+              g.font=F(fs);let t=teks(18);while(g.measureText(t).width>W-x-10&&t.includes(' '))t=t.slice(0,t.lastIndexOf(' '));
+              tulis(t,x,y,F(fs));g.globalAlpha=1}};
+            const besar=Math.round(rnd(50,56));
+            if(tebal===400){
+              isi(70,A-200,30,44,l);
+              tulis(teks(6),l,A-103,F(besar));
+              isi(B+103,B+420,besar,101,l);
+              isi(B+540,H-30,besar,101,l);
+            }else{
+              isi(40,A-340,25,37,60);
+              const kecil=B+size*2.4;
+              if(tipe===1){
+                tulis(ambil('ms',MAST),W/2,A-250,F(34,700),'#222','center');
+                tulis(`${ambil('hr',['MON','TUE','WED','THU','FRI'])} · VOL. ${Math.floor(rnd(12,900))}`,W/2,A-205,F(22),'#666','center');
+                g.fillStyle='#555';g.fillRect(l,A-120,w,3);
+                tulis(ambil('h2',TAJUK),l,B+size*1.25,F(size*.85|0,700));
+              }else if(tipe===3){
+                const q=ambil('q',KUTIP);g.fillStyle='#555';g.fillRect(l,A-260,w,3);
+                tulis(q[0],l,A-180,F(60,700));tulis(q[1],l,A-90,F(60,700));tulis(q[2],l,B+90,F(60,700));
+              }else if(tipe===4){
+                tulis(ambil('bk',BUKA),l,A-90,F(58,700,'italic'));
+                tulis(ambil('h2',TAJUK),l,B+90,F(58,700,'italic'));
+              }else{
+                g.fillStyle='#555';g.fillRect(l,A-190,w,3);
+                tulis(ambil('h2',TAJUK),l,A-100,F(56,700));
+                tulis(ambil('h2',TAJUK),l,B+90,F(56,700));
+              }
+              tulis(ambil('by',BY),l,Math.max(kecil,B+165),F(28,400,'italic'),'#555');
+              isi(Math.max(kecil,B+165)+70,H-30,26,39,l);
+            }
+            g.font=F(size,tebal);
+            baris.forEach((t,n)=>{const y=A+n*lh,lw=g.measureText(t).width;g.fillStyle='rgb(238,210,105)';g.fillRect((W-lw)/2-8,y-size*.46,lw+16,size*.92);tulis(t,W/2,y,F(size,tebal),'#1a1410','center')});
+            // di sebagian halaman, teks kuning menyatu di tengah kalimat cerita (ujungnya boleh terpotong tepi layar)
+            if(tipe===0||tipe===2||tipe===4){
+              const awal=g.measureText(baris[0]).width,akhir=g.measureText(baris[baris.length-1]).width,f=F(size*.94|0,400);
+              tulis(teks(5),(W-awal)/2-20,A,f,'#222','right');
+              tulis(teks(5),(W+akhir)/2+20,B,f,'#222');
+            }
+            return o;
+          }
+          function frame(p){x.drawImage(p,0,0)}
+          const fonts=()=>Promise.all(FONTS.flatMap(n=>[400,700].map(b=>document.fonts.load(`${b} 40px '${n}'`)))).catch(()=>{});
+
+          let url;
+          // frame per halaman; Normal = 5 frame, seperti video referensi
+          const fpp=()=>5/+$('v').value;
+          if(window.Android){
+            const kirim=async(blob,nama,bagikan)=>{
+              Android.mulai(nama,blob.type||'video/mp4');
+              const u=new Uint8Array(await blob.arrayBuffer());
+              for(let i=0;i<u.length;i+=196608){let t='';const p=u.subarray(i,i+196608);for(let j=0;j<p.length;j+=8192)t+=String.fromCharCode.apply(null,p.subarray(j,j+8192));Android.potong(btoa(t))}
+              Android.selesai(bagikan);
+            };
+            document.addEventListener('click',async e=>{const a=e.target.closest('a[download]');if(!a)return;e.preventDefault();kirim(await(await fetch(a.href)).blob(),a.download,false)},true);
+            Object.defineProperty(navigator,'canShare',{value:()=>true,configurable:true});
+            Object.defineProperty(navigator,'share',{value:d=>kirim(d.files[0],d.files[0].name,true),configurable:true});
+          }
+          // riwayat: 5 video terakhir disimpan di browser HP ini (IndexedDB)
+          const db=()=>new Promise((ok,no)=>{const r=indexedDB.open('c3xy-riwayat',1);r.onupgradeneeded=()=>r.result.createObjectStore('v',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+          async function toko(mode,fn){const d=await db();return new Promise((ok,no)=>{const t=d.transaction('v',mode),q=fn(t.objectStore('v'));t.oncomplete=()=>{d.close();ok(q&&q.result)};t.onerror=t.onabort=()=>{d.close();no(t.error)}})}
+          let tautan=[];
+          async function tampilRiwayat(){
+            const box=$('rw');
+            try{
+              const list=(await toko('readonly',o=>o.getAll())).sort((a,b)=>b.id-a.id);
+              tautan.forEach(u=>URL.revokeObjectURL(u));tautan=[];box.textContent=list.length?'':'Belum ada video.';
+              for(const v of list){
+                const row=document.createElement('div'),info=document.createElement('p'),a=document.createElement('a'),h=document.createElement('button');
+                info.textContent=`${v.teks.length>60?v.teks.slice(0,60)+'…':v.teks} • ${new Date(v.id).toLocaleString('id-ID')} • ${(v.blob.size/1048576).toFixed(1)} MB`;
+                a.className='btn';a.textContent='UNDUH LAGI';a.href=URL.createObjectURL(v.blob);a.download=`c3xy-${v.id}.${v.ext}`;tautan.push(a.href);
+                h.className='btn d';h.textContent='HAPUS';h.onclick=async()=>{await toko('readwrite',o=>o.delete(v.id));tampilRiwayat()};
+                const vid=document.createElement('video');vid.controls=true;vid.playsInline=true;vid.preload='metadata';vid.src=a.href+'#t=0.1';
+                vid.style.cssText='width:100%;max-height:60vh;background:#000;border:4px solid #111';
+                const bg=document.createElement('button'),file=new File([v.blob],`c3xy-${v.id}.${v.ext}`,{type:v.blob.type||'video/mp4'});
+                bg.className='btn';bg.textContent='BAGIKAN';
+                bg.onclick=()=>{
+                  if(!(navigator.canShare&&navigator.canShare({files:[file]}))){alert('Browser ini tidak bisa membagikan file. Tekan Unduh Lagi, lalu kirim dari galeri.');return}
+                  navigator.share({files:[file]}).catch(e=>{if(e.name!=='AbortError')alert('Gagal membagikan. Coba Unduh Lagi.')});
+                };
+                row.append(info,vid,a,bg,h);box.append(row);
+              }
+            }catch(e){box.textContent='Riwayat tidak tersedia di browser ini.'}
+          }
+          async function catat(blob,ext){
+            try{
+              await toko('readwrite',o=>o.put({id:Date.now(),teks:$('t').value.trim(),ext,blob}));
+              const ids=(await toko('readonly',o=>o.getAllKeys())).sort((a,b)=>b-a);
+              for(const id of ids.slice(5))await toko('readwrite',o=>o.delete(id));
+            }catch(e){}
+            tampilRiwayat();
+          }
+          tampilRiwayat();
+          // bunyi kertas pelan tiap ganti halaman (0,1 detik), dicampur dengan audio pilihan
+          async function campur(audio,dur){
+            const R=48000,off=new OfflineAudioContext(2,Math.ceil(dur*R),R);
+            if(audio){const a=off.createBufferSource();a.buffer=audio;a.loop=true;a.connect(off.destination);a.start()}
+            const tik=off.createBuffer(1,R*.03,R),d=tik.getChannelData(0);let p=0;
+            for(let i=0;i<d.length;i++){p+=(Math.random()*2-1-p)*.5;d[i]=p*Math.pow(1-i/d.length,5)}
+            for(let i=0;i<dur*30/fpp();i++){const t=off.createBufferSource(),v=off.createGain();t.buffer=tik;v.gain.value=.18;t.connect(v);v.connect(off.destination);t.start(i*fpp()/30)}
+            return off.startRendering();
+          }
+          function simpan(blob,ext){
+            if(url)URL.revokeObjectURL(url);
+            url=URL.createObjectURL(blob);
+            Object.assign($('dl'),{href:url,download:'c3xy-highlight.'+ext,textContent:'UNDUH '+ext.toUpperCase(),hidden:false});
+            $('s').textContent='Video jadi!';
+            catat(blob,ext);
+            const file=new File([blob],'c3xy-highlight.'+ext,{type:blob.type});
+            $('sh').hidden=!(navigator.canShare&&navigator.canShare({files:[file]}));
+            $('sh').onclick=()=>navigator.share({files:[file]}).catch(e=>{if(e.name!=='AbortError')$('s').textContent='Tidak bisa dibagikan, pakai tombol Unduh.'});
+            $('apk').hidden=!DIAPK;
+          }
+          // menyusun MP4 frame demi frame: tidak ada frame yang terbuang walau HP lambat
+          async function halus(pages,audio,dur){
+            if(!window.VideoEncoder||!window.VideoFrame)return null;
+            const FPS=30,cv=$('c');let cfg=null;
+            for(const codec of ['avc1.640028','avc1.4D0028','avc1.42E028']){
+              const c={codec,width:cv.width,height:cv.height,bitrate:S<1?5e6:8e6,framerate:FPS};
+              for(const hw of ['prefer-hardware','no-preference']){const h={...c,hardwareAcceleration:hw};if((await VideoEncoder.isConfigSupported(h).catch(()=>({}))).supported){cfg=h;break}}
+              if(cfg)break;
+            }
+            if(!cfg)return null;
+            let ac=null,mc=null;
+            if(audio){
+              if(!window.AudioEncoder)return null;
+              for(const [codec,m] of [['mp4a.40.2','aac'],['opus','opus']]){
+                const c={codec,sampleRate:48000,numberOfChannels:2,bitrate:128000};
+                if((await AudioEncoder.isConfigSupported(c).catch(()=>({}))).supported){ac=c;mc=m;break}
+              }
+              if(!ac)return null;
+            }
+            const target=new Mp4Muxer.ArrayBufferTarget();
+            const mux=new Mp4Muxer.Muxer({target,fastStart:'in-memory',video:{codec:'avc',width:cv.width,height:cv.height,frameRate:FPS},...(ac&&{audio:{codec:mc,numberOfChannels:2,sampleRate:48000}})});
+            let gagal=null;const err=e=>gagal=e;
+            if(ac){
+              const off=new OfflineAudioContext(2,Math.ceil(dur*48000),48000),src=off.createBufferSource();
+              src.buffer=audio;src.loop=true;src.connect(off.destination);src.start();
+              const pcm=await off.startRendering(),ae=new AudioEncoder({output:(c,m)=>mux.addAudioChunk(c,m),error:err});
+              ae.configure(ac);
+              for(let i=0;i<pcm.length;i+=4800){
+                const n=Math.min(4800,pcm.length-i),d=new Float32Array(n*2);
+                d.set(pcm.getChannelData(0).subarray(i,i+n));d.set(pcm.getChannelData(1).subarray(i,i+n),n);
+                const a=new AudioData({format:'f32-planar',sampleRate:48000,numberOfFrames:n,numberOfChannels:2,timestamp:Math.round(i/48000*1e6),data:d});
+                ae.encode(a);a.close();
+              }
+              await ae.flush();ae.close();
+            }
+            const ve=new VideoEncoder({output:(c,m)=>mux.addVideoChunk(c,m),error:err});
+            ve.configure(cfg);cv.hidden=false;$('bar').hidden=false;
+            const total=Math.round(dur*FPS);
+            for(let n=0;n<total&&!gagal;n++){
+              frame(pages[Math.floor(n/fpp())%pages.length],n);
+              const f=new VideoFrame(cv,{timestamp:Math.round(n*1e6/FPS),duration:Math.round(1e6/FPS)});
+              ve.encode(f,{keyFrame:n%FPS===0});f.close();
+              while(ve.encodeQueueSize>4&&!gagal)await jeda();
+              if(n%5===0){$('s').textContent=`Menyusun video ${Math.round(n/total*100)}%`;$('bar').value=n/total;await new Promise(r=>setTimeout(r,12))}
+            }
+            if(gagal)throw gagal;
+            await ve.flush();ve.close();mux.finalize();$('bar').hidden=true;
+            return new Blob([target.buffer],{type:'video/mp4'});
+          }
+          $('go').onclick=async()=>{
+            const k=$('t').value.trim();
+            if(!k){$('s').textContent='Isi teksnya dulu ya.';return}
+            const file=$('m').value==='own'?$('f').files[0]:null;
+            if($('m').value==='own'&&!file){$('s').textContent='Pilih file audionya dulu.';return}
+            if(!window.MediaRecorder||!$('c').captureStream){$('s').textContent='Browser ini belum bisa merekam. Buka di Chrome.';return}
+            $('go').disabled=true;$('dl').hidden=true;$('sh').hidden=true;$('s').textContent='Menyiapkan halaman…';
+            let ac;
+            try{
+              ac=new (window.AudioContext||window.webkitAudioContext)();await ac.resume();await fonts();
+              let audio=null;
+              if(file)try{audio=await ac.decodeAudioData(await file.arrayBuffer())}catch(e){throw new Error('file audio tidak bisa dibaca, coba MP3')}
+              S=+$('q').value;$('c').width=Math.round(W*S);$('c').height=Math.round(H*S);
+              await Promise.all(HURUF.flatMap(n=>['400','700','italic 400','italic 700'].map(w=>document.fonts.load(`${w} 40px '${n}'`)))).catch(()=>{});
+              audio=await campur(audio,+$('d').value||(audio?audio.duration:20));
+              const bg=paper(),pages=window.pagesRef=[];
+              const JML=S<1?30:18,urut=acak([0,1,2,3,4,5]);
+              for(let i=0;i<JML;i++){$('s').textContent=`Menyiapkan halaman ${i+1}/${JML}`;await jeda();pages.push(page(k,urut[i%6]+6*Math.floor(i/6),bg))}
+              const hasil=await halus(pages,audio,audio.duration);
+              if(hasil){simpan(hasil,'mp4');ac.close();pages.length=0;$('go').disabled=false;return}
+              const stream=$('c').captureStream(30);let src=null;
+              if(audio){const out=ac.createMediaStreamDestination();src=ac.createBufferSource();src.buffer=audio;src.loop=true;src.connect(out);src.connect(ac.destination);stream.addTrack(out.stream.getAudioTracks()[0])}
+              const type=[audio?'video/mp4;codecs=avc1.42E028,mp4a.40.2':'video/mp4;codecs=avc1.42E028','video/mp4',audio?'video/webm;codecs=vp9,opus':'video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+              const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:S<1?6e6:10e6}),data=[];
+              rec.ondataavailable=e=>e.data.size&&data.push(e.data);
+              const done=new Promise(r=>rec.onstop=r),dur=audio.duration*1000;
+              $('c').hidden=false;frame(pages[0],0);rec.start();$('c').scrollIntoView({behavior:'smooth',block:'nearest'});if(src)src.start();
+              await new Promise(res=>{
+                const t0=performance.now();let n=0;
+                const id=setInterval(()=>{
+                  const t=performance.now()-t0;
+                  if(t>=dur){clearInterval(id);res();return}
+                  frame(pages[Math.floor(t*30/1000/fpp())%pages.length],n++);
+                  $('s').textContent=`Merekam ${Math.round(t/dur*100)}%, jangan tutup tab ini`;
+                },1000/30);
+              });
+              rec.stop();if(src)src.stop();await done;stream.getTracks().forEach(t=>t.stop());
+              simpan(new Blob(data,{type:type.split(';')[0]}),type.includes('mp4')?'mp4':'webm');
+            }catch(e){$('s').textContent='Gagal merekam: '+e.message+'. Coba di Chrome terbaru.'}
+            if(ac)ac.close();
+            if(window.pagesRef)window.pagesRef.length=0;$('go').disabled=false;
+          };
+          </script></body></html>
+          C3XY_EOF
+          mkdir -p app/src/main/res/drawable
+          base64 -d > app/src/main/res/drawable/ikon.png <<'C3XY_EOF'
+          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
+          C3XY_EOF
+      - name: Masukkan pustaka MP4
+        run: |
+          curl -fsSL https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js -o muxer.js
+          python3 - <<'C3XY_EOF'
+          p='app/src/main/assets/index.html'
+          s=open(p,encoding='utf-8').read()
+          tag='<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js"></script>'
+          lib=open('muxer.js',encoding='utf-8').read().replace('</script','<\\/script')
+          assert tag in s
+          open(p,'w',encoding='utf-8').write(s.replace(tag,'<script>\n'+lib+'\n</script>'))
+          C3XY_EOF
+      - name: Bangun APK
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: c3xy-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
