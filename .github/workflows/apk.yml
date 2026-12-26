@@ -34,8 +34,8 @@ jobs:
                   applicationId 'com.c3xy.highlight'
                   minSdk 29
                   targetSdk 34
-                  versionCode 29
-                  versionName '29.0'
+                  versionCode 30
+                  versionName '30.0'
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -118,7 +118,8 @@ jobs:
                       public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                           if (HOST.equals(r.getUrl().getHost())) return false;
                           try {
-                              startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl()));
+                              String u = r.getUrl().toString();
+                              startActivity(u.startsWith("intent:") ? Intent.parseUri(u, Intent.URI_INTENT_SCHEME) : new Intent(Intent.ACTION_VIEW, r.getUrl()));
                           } catch (Exception e) {
                               pesan("Aplikasi untuk membuka link tidak ada");
                           }
@@ -257,6 +258,7 @@ jobs:
           <section id="home">
           <div class="card"><label>Teks yang disorot<textarea id="t" rows="3" style="width:100%;padding:12px;margin:6px 0 12px;font:inherit;border:3px solid #111;background:#fff;color:#111;resize:vertical">c3xy_01</textarea></label>
           <label>Durasi<select id="d"><option value="0">Ikut panjang audio (tanpa audio sendiri: 20 detik)</option><option value="10">10 detik</option><option value="20">20 detik</option></select></label>
+          <label>Huruf<select id="h"><option value="satu">Seperti video</option><option value="ganti">Ganti-ganti</option></select></label>
           <label>Kecepatan<select id="v"><option value="0.25">0,25</option><option value="0.5">0,5</option><option value="0.75">0,75</option><option value="1" selected>Normal</option><option value="1.25">1,25</option><option value="1.5">1,5</option><option value="1.75">1,75</option><option value="2">2</option></select></label>
           <label>Kualitas<select id="q"><option value="0.6666667">HD 720p (lancar, disarankan)</option><option value="1">Full HD 1080p (lebih berat)</option></select></label>
           <label>Audio<select id="m"><option value="none">Bunyi ganti halaman saja</option><option value="own">Pilih audio sendiri</option></select></label>
@@ -271,10 +273,10 @@ jobs:
           <section id="dev" hidden>
           <div class="card c"><img class="av" alt="PP c3xy_01" style="display:block;object-fit:cover" src="data:image/jpeg;base64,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"><h1>c3xy_01</h1><div style="letter-spacing:4px">PEMBUAT APLIKASI</div><p>Aplikasi ini dibuat oleh c3xy_01. Ketik teks, lalu jadikan video sorotan HD langsung dari HP.</p></div>
           <h3>FITUR APLIKASI</h3>
-          <div class="card"><ul><li>Video vertikal Full HD 1080×1920</li><li>Teks disorot stabilo kuning</li><li>Banyak jenis huruf, isinya selalu ganti</li><li>Teks kuning diam di tengah</li><li>Pilih audio sendiri</li><li>Bunyi pelan setiap ganti halaman</li><li>Pratinjau langsung saat merekam</li><li>Mode ringan 720p untuk HP yang berat</li><li>Video disusun per frame agar mulus</li><li>Unduh MP4 atau WebM</li><li>Riwayat 5 video terakhir</li></ul></div>
+          <div class="card"><ul><li>Video vertikal Full HD 1080×1920</li><li>Teks disorot stabilo kuning</li><li>Gaya koran serif, isinya selalu ganti</li><li>Teks kuning diam di tengah</li><li>Pilih audio sendiri</li><li>Bunyi pelan setiap ganti halaman</li><li>Pratinjau langsung saat merekam</li><li>Mode ringan 720p untuk HP yang berat</li><li>Video disusun per frame agar mulus</li><li>Unduh MP4 atau WebM</li><li>Riwayat 5 video terakhir</li></ul></div>
           <a class="btn" href="https://whatsapp.com/channel/0029Vb9UIhl8qIzrm4cZYC0A">IKUTI SALURAN</a>
           <a class="btn d" href="https://www.tiktok.com/@cexystecu?_r=1&amp;_t=ZS-9CSM3zzfrIl">IKUTI TIKTOK</a>
-          <p class="c">c3xy Highlight v29.0 - dibuat oleh c3xy_01</p>
+          <p class="c">c3xy Highlight v30.0 - dibuat oleh c3xy_01</p>
           </section>
           </main>
           <nav><button data-v="home" aria-current="true">HOME</button><button data-v="riw">RIWAYAT</button><button data-v="dev">&lt;&gt; DEVELOPER</button></nav>
@@ -285,7 +287,7 @@ jobs:
             document.querySelectorAll('nav button').forEach(o=>o.setAttribute('aria-current',o===b));
             ['home','riw','dev'].forEach(id=>$(id).hidden=b.dataset.v!==id);scrollTo(0,0)});
           const UA=navigator.userAgent,DIAPK=!window.Android&&/Android/i.test(UA)&&/; wv\)|Version\/\d\.\d.*Chrome\//.test(UA);
-          if(/Android/i.test(UA)&&/Chrome\//.test(UA)&&!DIAPK){
+          if(/Android/i.test(UA)&&/Chrome\//.test(UA)&&!DIAPK&&!window.Android){
             const app=(sel,pkg)=>{const a=document.querySelector(sel),u=a.href;a.href=`intent://${u.slice(8)}#Intent;scheme=https;package=${pkg};S.browser_fallback_url=${encodeURIComponent(u)};end`};
             app('a[href*="whatsapp.com"]','com.whatsapp');app('a[href*="tiktok.com"]','com.ss.android.ugc.trill');
           }
@@ -325,12 +327,18 @@ jobs:
           const BY='Filed from outside the building|By our local correspondent|By the night desk|From the archive room|By a reporter who was there|Compiled by the weekend team|By the harbor bureau|Notes from the town hall|By the morning team|Sent from the ferry dock'.split('|');
           const KUTIP=[['“The meeting was','rescheduled','and then cancelled”'],['“Nobody touched','the drawer before','the lights went out”'],['“We expected rain','but instead we got','a long silence”'],['“The answer was','written plainly on','the back page”'],['“I only came to','return the ladder','and go home”'],['“It was there','yesterday morning,','I am quite sure”']];
           const BUKA=['Leaked memo mentions','Sources now point to','The whole town heard','A new file is titled','Everyone keeps asking about'];
-          const HURUF=['Noto Serif','Playfair Display','Merriweather','Libre Baskerville','Lora','PT Serif','EB Garamond','Roboto Slab','Crimson Text','Libre Franklin','Fira Sans','Work Sans'];
+          const HURUF=['Noto Serif'];
           const SERIF="'Noto Serif',Georgia,serif";
           function paper(){
-            const [c,g]=mk(.25);g.fillStyle='#e8e8e3';g.fillRect(0,0,W,H);
-            for(let i=0;i<60;i++){const x0=rnd(0,W),y0=rnd(0,H),r=rnd(120,420),gr=g.createRadialGradient(x0,y0,0,x0,y0,r),t=Math.random()<.5?'255,255,255':'150,150,135';gr.addColorStop(0,`rgba(${t},.16)`);gr.addColorStop(1,`rgba(${t},0)`);g.fillStyle=gr;g.fillRect(x0-r,y0-r,r*2,r*2)}
-            return c;
+            // tiga warna kertas yang diukur dari video referensi, gelap halus di atas dan bawah
+            return [[223,223,216],[234,235,219],[221,222,206]].map(c=>{
+              const [cv,g]=mk(),gr=g.createLinearGradient(0,0,0,H),rgb=d=>`rgb(${c.map(v=>v-d)})`;
+              [[0,25],[.25,10],[.4,0],[.65,0],[.8,9],[1,23]].forEach(([p,d])=>gr.addColorStop(p,rgb(d)));
+              g.fillStyle=gr;g.fillRect(0,0,W,H);
+              g.fillStyle='rgba(255,255,255,.13)';
+              for(let i=0;i<14;i++)g.fillRect(rnd(80,850),rnd(200,1700),rnd(60,340),rnd(12,60));
+              return cv;
+            });
           }
           function bungkus(g,teks,maks){
             const out=[];
@@ -346,56 +354,67 @@ jobs:
             return out;
           }
           function page(k,i,bg){
-            const [o,g]=mk();g.drawImage(bg,0,0,W,H);g.textBaseline='middle';
-            const tipe=i%6; // 0,2: huruf besar  1: koran  3: kutipan  4: tajuk bocoran  5: kutipan pendek
-            const FN=ambil('fn',HURUF);
-            const F=(s,w=400,it='')=>`${it} ${w} ${s}px '${FN}',${SERIF}`;
-            const tulis=(t,x,y,f,c='#222',al='left')=>{g.font=f;g.fillStyle=c;g.textAlign=al;g.fillText(t,x,y)};
-            // stabilo diukur dari video referensi: di tengah, lebar maks 825, tinggi 62, warna rgb(238,210,105)
-            const tebal=(tipe===0||tipe===2)?400:700;
-            let size=68,baris,lh;
-            for(;;){g.font=F(size,tebal);baris=bungkus(g,k,840);lh=size*1.34;if(baris.length*lh<=(baris.length>6?1500:640)||size<=18)break;size-=2}
-            const w=Math.max(...baris.map(t=>g.measureText(t).width)),l=Math.min((W-w)/2,200),CY=H/2;
-            const setengah=(baris.length-1)*lh/2,A=CY-setengah,B=CY+setengah; // tengah baris pertama dan terakhir
-            const isi=(dari,sampai,fs,jarak,x)=>{for(let y=dari;y<=sampai;y+=jarak){
-              const jauh=Math.abs(y-CY)/CY;g.globalAlpha=Math.max(.35,1-Math.pow(jauh,3)*.8);
-              g.font=F(fs);let t=teks(18);while(g.measureText(t).width>W-x-10&&t.includes(' '))t=t.slice(0,t.lastIndexOf(' '));
-              tulis(t,x,y,F(fs));g.globalAlpha=1}};
-            const besar=Math.round(rnd(50,56));
-            if(tebal===400){
-              isi(70,A-200,30,44,l);
-              tulis(teks(6),l,A-103,F(besar));
-              isi(B+103,B+420,besar,101,l);
-              isi(B+540,H-30,besar,101,l);
-            }else{
-              isi(40,A-340,25,37,60);
-              const kecil=B+size*2.4;
-              if(tipe===1){
-                tulis(ambil('ms',MAST),W/2,A-250,F(34,700),'#222','center');
-                tulis(`${ambil('hr',['MON','TUE','WED','THU','FRI'])} · VOL. ${Math.floor(rnd(12,900))}`,W/2,A-205,F(22),'#666','center');
-                g.fillStyle='#555';g.fillRect(l,A-120,w,3);
-                tulis(ambil('h2',TAJUK),l,B+size*1.25,F(size*.85|0,700));
-              }else if(tipe===3){
-                const q=ambil('q',KUTIP);g.fillStyle='#555';g.fillRect(l,A-260,w,3);
-                tulis(q[0],l,A-180,F(60,700));tulis(q[1],l,A-90,F(60,700));tulis(q[2],l,B+90,F(60,700));
-              }else if(tipe===4){
-                tulis(ambil('bk',BUKA),l,A-90,F(58,700,'italic'));
-                tulis(ambil('h2',TAJUK),l,B+90,F(58,700,'italic'));
-              }else{
-                g.fillStyle='#555';g.fillRect(l,A-190,w,3);
-                tulis(ambil('h2',TAJUK),l,A-100,F(56,700));
-                tulis(ambil('h2',TAJUK),l,B+90,F(56,700));
+            const [o,g]=mk();g.drawImage(Array.isArray(bg)?bg[i%bg.length]:bg,0,0,W,H);g.textBaseline='middle';
+            const tipe=i%6; // 0,2,5: paragraf besar  1: kepala koran  3: kutipan  4: memo
+            const F=(s,w=400,it='')=>`${it} ${w} ${s}px ${SERIF}`;
+            const tulis=(t,x,y,f,c='#1c1c1a',al='left')=>{g.font=f;g.fillStyle=c;g.textAlign=al;g.fillText(t,x,y)};
+            const besar=tipe===0||tipe===2||tipe===5,tebal=besar?400:700;
+            let size=besar?66:60,baris,lh;
+            for(;;){g.font=F(size,tebal);baris=bungkus(g,k,830);lh=size*(besar?1.62:1.3);if(baris.length*lh<=(baris.length>6?1500:640)||size<=18)break;size-=2}
+            const w=Math.max(...baris.map(t=>g.measureText(t).width)),CY=H/2;
+            const l=Math.min((W-w)/2,200),kol=W-2*l,setengah=(baris.length-1)*lh/2,A=CY-setengah,B=CY+setengah;
+            const pudar=y=>Math.max(.3,1-Math.pow(Math.abs(y-CY)/CY,3)*.85);
+            // isi satu baris sampai selebar yang diminta
+            const pas=(f,maks)=>{g.font=f;let t=teks(24);while(g.measureText(t).width>maks&&t.includes(' '))t=t.slice(0,t.lastIndexOf(' '));return t};
+            const kecil=(dari,sampai)=>{for(let y=dari,n=1;y<=sampai;y+=33,n++){if(y<0)continue;if(n%9===0)y+=18;g.globalAlpha=pudar(y);tulis(pas(F(23),kol),l,y,F(23),'#2a2a27')}g.globalAlpha=1};
+            if(besar){
+              const jarak=size*1.62,lebar=W-l+90;
+              let atas=A-jarak;
+              for(let n=0;n<4&&atas>330;n++,atas-=jarak){g.globalAlpha=pudar(atas);tulis(pas(F(size),lebar),l,atas,F(size))}
+              g.globalAlpha=1;
+              if(atas>200){
+                tulis(ambil('by',BY),l,atas-10,F(32,400,'italic'),'#6a6a66');
+                g.fillStyle='#bbb';g.fillRect(l,atas-70,kol,2);
+                if(tipe===2){tulis(ambil('h2',TAJUK),l,atas-150,F(84,700,'italic'));tulis(ambil('h2',TAJUK),l,atas-250,F(84,700,'italic'));}
+                else{tulis(pas(F(33,400,'italic'),kol),l,atas-150,F(33,400,'italic'),'#55554f');tulis(pas(F(33,400,'italic'),kol),l,atas-200,F(33,400,'italic'),'#55554f');kecil(atas-520,atas-280);}
               }
-              tulis(ambil('by',BY),l,Math.max(kecil,B+165),F(28,400,'italic'),'#555');
-              isi(Math.max(kecil,B+165)+70,H-30,26,39,l);
+              for(let y=B+jarak,n=1;y<H+40;y+=jarak,n++){if(n===4)y+=size*.6;g.globalAlpha=pudar(y);tulis(pas(F(size),lebar),l,y,F(size))}
+              g.globalAlpha=1;
+            }else{
+              let bawah;
+              if(tipe===1){
+                kecil(40,A-310);
+                tulis(ambil('ms',MAST),W/2,A-215,'700 32px Arial,sans-serif','#222','center');
+                tulis(`${ambil('hr',['MON','TUE','WED','THU','FRI'])} · AUG ${Math.floor(rnd(1,28))} · VOL. ${Math.floor(rnd(100,900))} NO. ${Math.floor(rnd(10,300))}`,W/2,A-168,'400 22px Arial,sans-serif','#666','center');
+                g.fillStyle='#555';g.fillRect(l,A-100,kol,3);
+                tulis(ambil('h2',TAJUK),l,B+size*1.3,F(size,700));
+                bawah=B+size*2.7;
+              }else if(tipe===3){
+                const q=ambil('q',KUTIP);
+                kecil(40,A-size*1.3-110);
+                g.fillStyle='#555';g.fillRect(l,A-size*1.3-70,kol,3);
+                tulis(q[0],l,A-size*1.3,F(size,700));
+                tulis(q[1],l,B+size*1.3,F(size,700));tulis(q[2],l,B+size*2.6,F(size,700));
+                bawah=B+size*3.9;
+              }else{
+                kecil(40,A-size*1.3-110);
+                g.fillStyle='#555';g.fillRect(l,A-size*1.3-70,kol,3);
+                tulis(ambil('bk',BUKA),l,A-size*1.3,F(size,700,'italic'));
+                tulis(ambil('h2',TAJUK),l,B+size*1.3,F(size,700,'italic'));
+                bawah=B+size*2.7;
+              }
+              tulis(ambil('by',BY),l,bawah,F(26,400,'italic'),'#6a6a66');
+              kecil(bawah+70,H-20);
             }
             g.font=F(size,tebal);
-            baris.forEach((t,n)=>{const y=A+n*lh,lw=g.measureText(t).width;g.fillStyle='rgb(238,210,105)';g.fillRect((W-lw)/2-8,y-size*.46,lw+16,size*.92);tulis(t,W/2,y,F(size,tebal),'#1a1410','center')});
-            // di sebagian halaman, teks kuning menyatu di tengah kalimat cerita (ujungnya boleh terpotong tepi layar)
-            if(tipe===0||tipe===2||tipe===4){
-              const awal=g.measureText(baris[0]).width,akhir=g.measureText(baris[baris.length-1]).width,f=F(size*.94|0,400);
-              tulis(teks(5),(W-awal)/2-20,A,f,'#222','right');
-              tulis(teks(5),(W+akhir)/2+20,B,f,'#222');
+            const rata=baris.length===1?'left':'center';
+            baris.forEach((t,n)=>{const y=A+n*lh,lw=g.measureText(t).width,x0=(W-lw)/2;g.fillStyle='rgb(238,210,105)';g.fillRect(x0-8,y-size*.48,lw+16,size*.98);tulis(t,x0,y,F(size,tebal),'#141410')});
+            // kalimat cerita yang menyambung di baris yang sama (terpotong tepi layar, seperti contoh)
+            if(tipe!==3){
+              g.font=F(size,tebal);
+              const awal=g.measureText(baris[0]).width,akhir=g.measureText(baris[baris.length-1]).width,f=F(size,besar?400:700);
+              if(tipe===2||tipe===5)tulis(teks(5),(W-awal)/2-22,A,f,'#1c1c1a','right');
+              tulis(teks(5),(W+akhir)/2+22,B,f);
             }
             return o;
           }
